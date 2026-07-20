@@ -49,11 +49,20 @@ fi
 if tar -tf /root/vllm.tgz >/dev/null 2>&1; then
   echo "[G] using cached vllm.tgz"
 else
-  for i in $(seq -w 0 25); do
-    i=$(printf '%02d' "$((10#$i))")
-    curl -fsL --retry 2 -o /dev/null -r 0-0 "$REL/vllm.part.$i" 2>/dev/null || { echo "[G] no part $i (end)"; break; }
-    get "vllm.part.$i" || exit 1
+  # The release contains 20 split chunks. Four connections avoid a single
+  # throttled CDN stream while retaining per-file resume and validation later.
+  pids=(); failed=0
+  for i in $(seq -w 0 19); do
+    ( get "vllm.part.$i" ) & pids+=("$!")
+    if [ "${#pids[@]}" -ge 4 ]; then
+      wait "${pids[0]}" || failed=1
+      pids=("${pids[@]:1}")
+    fi
   done
+  for pid in "${pids[@]}"; do
+    wait "$pid" || failed=1
+  done
+  [ "$failed" -eq 0 ] || { echo "[G] vllm download failed"; exit 1; }
   echo "[G] assembling vllm.tgz ..."
   cat /root/vllm.part.* > /root/vllm.tgz && rm -f /root/vllm.part.*
 fi
