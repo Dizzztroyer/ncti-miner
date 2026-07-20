@@ -175,7 +175,9 @@ make_dev_nodes() {
 make_dev_nodes "$VROOT"; make_dev_nodes "$PROOT"
 mkdir -p /models /data
 MODEL_PATH="${MODEL_PATH:-/models/qwen3-8b}"
-[ -f "$MODEL_PATH/config.json" ] || { echo "[G] ERROR: model is missing at $MODEL_PATH"; exit 1; }
+for required in config.json model.safetensors.index.json model-00001-of-00005.safetensors model-00002-of-00005.safetensors model-00003-of-00005.safetensors model-00004-of-00005.safetensors model-00005-of-00005.safetensors; do
+  [ -s "$MODEL_PATH/$required" ] || { echo "[G] ERROR: complete model is required at $MODEL_PATH"; exit 1; }
+done
 
 VSP="$VROOT/usr/local/lib/python3.10/dist-packages"
 ln -sfn vllm/sampling/proof "$VSP/proof"
