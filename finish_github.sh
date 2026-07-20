@@ -93,6 +93,7 @@ make_dev_nodes "$VROOT"; make_dev_nodes "$PROOT"
 mkdir -p /models /data
 
 VSP="$VROOT/usr/local/lib/python3.10/dist-packages"
+ln -sfn vllm/sampling/proof "$VSP/proof"
 VNV="$(ls -d "$VSP"/nvidia/*/lib 2>/dev/null | tr '\n' ':')"
 VLD="$VSP/torch/lib:$VNV$VROOT/usr/lib/x86_64-linux-gnu:$VROOT/lib/x86_64-linux-gnu:/usr/lib/x86_64-linux-gnu"
 sed -i "1s|^#!.*|#!$VROOT/usr/bin/python3.10|" "$VROOT/usr/local/bin/vllm" 2>/dev/null

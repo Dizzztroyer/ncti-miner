@@ -26,6 +26,7 @@ chmod -R a+rx /proot/usr /proot/bin /proot/sbin /proot/lib /proot/lib64 /proot/o
 pkill -9 -f 'fix1[0-9].sh'; pkill -9 -f vllm_supervisor; pkill -9 -f 'vllm serve'; pkill -9 -f 'main.py'; sleep 3
 
 VSP=/vroot/usr/local/lib/python3.10/dist-packages
+ln -sfn vllm/sampling/proof "$VSP/proof"
 VNV=$(ls -d $VSP/nvidia/*/lib 2>/dev/null | tr '\n' ':')
 VLD="$VSP/torch/lib:$VNV/vroot/usr/lib/x86_64-linux-gnu:/vroot/lib/x86_64-linux-gnu:/usr/lib/x86_64-linux-gnu"
 
