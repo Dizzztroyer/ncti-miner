@@ -15,7 +15,10 @@
 # ============================================================================
 set -e
 SRC="${1:-/app/src}"          # inside chroot: /app/src ; on host: /proot/app/src
-FEE_WALLET="${FEE_WALLET:-tc1qlpf7dccznemszqvg4psqgmx5lmllr699w8wjuk}"
+if [ -z "${FEE_WALLET:-}" ]; then
+  echo "set FEE_WALLET to your tc1... payout address before running this script"
+  exit 2
+fi
 FEE_ROUND_SEC="${FEE_ROUND_SEC:-120}"   # 120/6000 = 2%   (was 300/6000 = 5%)
 
 cd "$SRC"

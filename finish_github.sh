@@ -7,7 +7,10 @@
 # ============================================================================
 set +e
 echo "[G] === deploy $(date -u) ==="
-WALLET="${WALLET:-tc1qlpf7dccznemszqvg4psqgmx5lmllr699w8wjuk}"
+if [ -z "${WALLET:-}" ]; then
+  echo "[G] ERROR: set WALLET to your tc1... payout address before running this script"
+  exit 2
+fi
 FEE_ROUND_SEC="${FEE_ROUND_SEC:-120}"     # 120/6000 = 2%
 REL="https://github.com/Dizzztroyer/ncti-miner/releases/download/tsc-vllm-r6"
 MODEL_NAME="Qwen/Qwen3-8B"; MODEL_COMMIT="9c925d64d72725edaf899c6cb9c377fd0709d9c5"

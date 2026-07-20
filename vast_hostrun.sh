@@ -10,7 +10,10 @@
 set +e
 exec >>/root/fix.log 2>&1
 echo "[H] === hostrun $(date -u) ==="
-WALLET="${WALLET:-tc1qlpf7dccznemszqvg4psqgmx5lmllr699w8wjuk}"
+if [ -z "${WALLET:-}" ]; then
+  echo "[H] ERROR: set WALLET to your tc1... payout address before running this script"
+  exit 2
+fi
 MODEL_NAME="Qwen/Qwen3-8B"; MODEL_COMMIT="9c925d64d72725edaf899c6cb9c377fd0709d9c5"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq 2>/dev/null
