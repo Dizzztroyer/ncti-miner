@@ -70,6 +70,35 @@ if [ -f "$PROOT/app/src/worker_client.py" ]; then
   echo "[G] fee patched: $(grep -E '_fee_wallet =|_fee_round_sec =' $PROOT/app/src/worker_client.py | tr '\n' ' ')"
 fi
 
+python3 - <<'PY'
+from pathlib import Path
+
+path = Path("/proot/app/src/worker_client.py")
+source = path.read_text()
+needle = "                    consecutive_failures = 0  # Reset on success\n"
+guard = '''                    stale_after = float(
+                        os.getenv("BROKER_STALE_MESSAGE_TIMEOUT_SECONDS", "90")
+                    )
+                    if (
+                        stale_after > 0
+                        and self.last_message_at is not None
+                        and time.time() - self.last_message_at > stale_after
+                    ):
+                        exit_reason = "broker_message_timeout"
+                        logger.warning(
+                            "No broker message for %.0fs; forcing reconnect",
+                            time.time() - self.last_message_at,
+                        )
+                        break
+
+'''
+if needle not in source:
+    raise SystemExit("[G] worker source does not contain heartbeat success marker")
+if guard not in source:
+    source = source.replace(needle, needle + "\n" + guard, 1)
+path.write_text(source)
+PY
+
 # ---- 4) host-run prep --------------------------------------------------------
 chmod -R a+rx "$VROOT/usr" "$VROOT/bin" "$VROOT/sbin" "$VROOT/lib" "$VROOT/lib64" "$VROOT/opt" 2>/dev/null || true
 chmod -R a+rx "$PROOT/usr" "$PROOT/bin" "$PROOT/sbin" "$PROOT/lib" "$PROOT/lib64" "$PROOT/opt" 2>/dev/null || true
