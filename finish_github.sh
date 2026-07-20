@@ -22,7 +22,7 @@ export HF_HUB_CACHE=/models/hub; mkdir -p /models/hub /data
 echo "[G] GPU:"; nvidia-smi -L 2>/dev/null | head -1
 
 # ---- 1) pull assets from GitHub (fast, retries) -----------------------------
-get(){ curl -fL --retry 15 --retry-delay 5 -C - -o "/root/$1" "$REL/$1" && echo "[G] got $1 ($(stat -c%s /root/$1)B)"; }
+get(){ curl -fL --connect-timeout 20 --max-time 300 --retry 15 --retry-delay 5 -C - -o "/root/$1" "$REL/$1" && echo "[G] got $1 ($(stat -c%s /root/$1)B)"; }
 get miner-proxy-v16.tgz
 for i in $(seq -w 0 25); do
   i=$(printf '%02d' "$((10#$i))")
