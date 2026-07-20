@@ -174,6 +174,8 @@ make_dev_nodes() {
 }
 make_dev_nodes "$VROOT"; make_dev_nodes "$PROOT"
 mkdir -p /models /data
+MODEL_PATH="${MODEL_PATH:-/models/qwen3-8b}"
+[ -f "$MODEL_PATH/config.json" ] || { echo "[G] ERROR: model is missing at $MODEL_PATH"; exit 1; }
 
 VSP="$VROOT/usr/local/lib/python3.10/dist-packages"
 ln -sfn vllm/sampling/proof "$VSP/proof"
@@ -204,12 +206,12 @@ export PYTHONPATH=$VSP:$VROOT/usr/lib/python3.10
 export LD_LIBRARY_PATH=$VLD
 export PATH=$VROOT/usr/local/bin:$VROOT/usr/bin:/usr/bin:/bin
 export CUDA_VISIBLE_DEVICES=$idx NVIDIA_VISIBLE_DEVICES=$idx NVIDIA_DRIVER_CAPABILITIES=compute,utility
-export HF_HUB_CACHE=/models/hub HF_HUB_ENABLE_HF_TRANSFER=1
+export HF_HUB_CACHE=/models/hub HF_HUB_ENABLE_HF_TRANSFER=0
 export POW_PROCESSOR_MODE=cpp POW_PROCESSOR_FALLBACK=1
 export VLLM_TSC_POW_PROCESSOR_MODE=cpp VLLM_TSC_POW_PROCESSOR_FALLBACK=1
 export VLLM_TSC_POW_EGRESS_MODE=broker VLLM_TSC_ZMQ_PUSH_HOST=127.0.0.1 VLLM_TSC_ZMQ_PUSH_PORT=$proof_port VLLM_TSC_POW_PROOF_VERSION=3
 export MODEL_NAME="$MODEL_NAME" MODEL_COMMIT="$MODEL_COMMIT"
-exec $VROOT/usr/local/bin/vllm serve "$MODEL_NAME" --trust-remote-code --enforce-eager --tensor-parallel-size 1 --max-num-seqs 32 --host 127.0.0.1 --port $port --api-key aria-tsc --download-dir /models/hub --load-format safetensors --max-model-len 2048 --enable-prompt-tokens-details --generation-config vllm --revision "$MODEL_COMMIT" --gpu-memory-utilization 0.90
+exec $VROOT/usr/local/bin/vllm serve "$MODEL_PATH" --trust-remote-code --enforce-eager --tensor-parallel-size 1 --max-num-seqs 32 --host 127.0.0.1 --port $port --api-key aria-tsc --download-dir /models/hub --load-format safetensors --max-model-len 2048 --enable-prompt-tokens-details --generation-config vllm --gpu-memory-utilization 0.90
 EOF
   chmod +x "$dir/run_vllm.sh"
   nohup setsid bash "$dir/run_vllm.sh" >"$dir/vllm.log" 2>&1 </dev/null &
