@@ -25,11 +25,12 @@ echo "[G] GPU:"; nvidia-smi -L 2>/dev/null | head -1
 get(){
   local name="$1" attempt rc
   for attempt in $(seq 1 20); do
-    if curl -fL --connect-timeout 20 --speed-time 90 --speed-limit 1024 -C - -o "/root/$name" "$REL/$name"; then
+    curl -fL --connect-timeout 20 --speed-time 90 --speed-limit 1024 -C - -o "/root/$name" "$REL/$name"
+    rc=$?
+    if [ "$rc" -eq 0 ]; then
       echo "[G] got $name ($(stat -c%s /root/$name)B)"
       return 0
     fi
-    rc=$?
     # GitHub returns 416 when -C - starts exactly at an already complete file.
     if [ "$rc" -eq 22 ] && [ -s "/root/$name" ]; then
       echo "[G] got $name ($(stat -c%s /root/$name)B, already complete)"
