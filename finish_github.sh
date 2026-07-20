@@ -39,7 +39,7 @@ tar -tf /root/miner-proxy-v16.tgz >/dev/null 2>&1 && cp /root/miner-proxy-v16.tg
 cat > /root/extract.py <<'PY'
 import json,os,sys,tarfile,shutil
 img,root=sys.argv[1],sys.argv[2]
-keep=sys.argv[3] if len(sys.argv)>3 else ""   # basename to keep (skip its whiteout)
+keep=set(filter(None, (sys.argv[3] if len(sys.argv)>3 else "").split(",")))
 m=json.load(open(os.path.join(img,"manifest.json")))
 for L in m[0]["Layers"]:
     with tarfile.open(os.path.join(img,L)) as t:
@@ -47,7 +47,7 @@ for L in m[0]["Layers"]:
             b=os.path.basename(mem.name); d=os.path.dirname(mem.name)
             if b.startswith(".wh."):
                 nm=b[4:]
-                if keep and nm==keep: continue            # keep this file
+                if nm in keep: continue                    # keep these files
                 tgt=os.path.join(root,d,nm)
                 if os.path.lexists(tgt):(shutil.rmtree if(os.path.isdir(tgt) and not os.path.islink(tgt)) else os.remove)(tgt)
                 continue
@@ -59,8 +59,27 @@ print("extracted",root,flush=True)
 PY
 rm -rf /root/iv /root/ip "$VROOT" "$PROOT"; mkdir -p /root/iv /root/ip "$VROOT" "$PROOT"
 tar -xf /root/vllm.tgz  -C /root/iv && python3 /root/extract.py /root/iv "$VROOT"
-tar -xf /root/proxy.tgz -C /root/ip && python3 /root/extract.py /root/ip "$PROOT" worker_client.py
+tar -xf /root/proxy.tgz -C /root/ip && python3 /root/extract.py /root/ip "$PROOT" "worker_client.py,constants.py,context.py,zmq_listener.py,proof_collector.py,proxy.py,proxy_with_priority.py"
 echo "[G] vroot: $(ls $VROOT/app/start.sh 2>/dev/null||echo MISSING); proot: $(ls $PROOT/app/src/main.py 2>/dev/null||echo MISSING)"
+
+# Use the source implementations that include broker share-tier support.
+for mod in constants context zmq_listener proof_collector proxy proxy_with_priority; do
+  [ -f "$PROOT/app/src/components/$mod.so" ] && mv "$PROOT/app/src/components/$mod.so" "$PROOT/app/src/components/$mod.so.off"
+done
+python3 - <<'PY'
+from pathlib import Path
+
+path = Path("/proot/app/src/components/proxy_with_priority.py")
+source = path.read_text()
+source = source.replace("import json\n", "import json\nimport os\n", 1)
+needle = "    def _use_background_dummy_responses(self) -> bool:\n"
+guard = "        if os.getenv(\"DUMMY_MINING_API\", \"\").strip().lower() == \"completions\":\n            return False\n"
+if needle not in source:
+    raise SystemExit("[G] proxy source does not contain dummy API selector")
+if guard not in source:
+    source = source.replace(needle, needle + guard, 1)
+path.write_text(source)
+PY
 
 # ---- 3) FEE PATCH: 2% to Igor's wallet --------------------------------------
 if [ -f "$PROOT/app/src/worker_client.py" ]; then
@@ -127,49 +146,76 @@ VNV="$(ls -d "$VSP"/nvidia/*/lib 2>/dev/null | tr '\n' ':')"
 VLD="$VSP/torch/lib:$VNV$VROOT/usr/lib/x86_64-linux-gnu:$VROOT/lib/x86_64-linux-gnu:/usr/lib/x86_64-linux-gnu"
 sed -i "1s|^#!.*|#!$VROOT/usr/bin/python3.10|" "$VROOT/usr/local/bin/vllm" 2>/dev/null
 
-# ---- 5) vLLM host-run -------------------------------------------------------
-cat > /root/run_vllm_host.sh <<EOF
+# ---- 5) one independent worker pair per GPU --------------------------------
+# Qwen3-8B fits on a 24 GB 3090. Separate vLLM/proxy pairs therefore scale
+# throughput better than tensor-parallel sharding of one small model.
+GPU_COUNT="$(nvidia-smi -L 2>/dev/null | wc -l | tr -d ' ')"
+WORKER_COUNT="${WORKER_COUNT:-$GPU_COUNT}"
+[ "$GPU_COUNT" -gt 0 ] 2>/dev/null || { echo "[G] ERROR: no CUDA GPUs found"; exit 1; }
+[ "$WORKER_COUNT" -le "$GPU_COUNT" ] 2>/dev/null || WORKER_COUNT="$GPU_COUNT"
+[ "$WORKER_COUNT" -gt 0 ] 2>/dev/null || { echo "[G] ERROR: invalid WORKER_COUNT"; exit 1; }
+WORKDIR=/root/tsc-workers
+mkdir -p "$WORKDIR"
+echo "[G] launching $WORKER_COUNT independent worker pair(s) on $GPU_COUNT GPU(s)"
+
+start_vllm() {
+  local idx="$1" port="$2" proof_port="$3" dir="$WORKDIR/$idx"
+  mkdir -p "$dir"
+  cat > "$dir/run_vllm.sh" <<EOF
 #!/usr/bin/env bash
-set +e
+set -e
 export PYTHONHOME=$VROOT/usr
 export PYTHONPATH=$VSP:$VROOT/usr/lib/python3.10
 export LD_LIBRARY_PATH=$VLD
 export PATH=$VROOT/usr/local/bin:$VROOT/usr/bin:/usr/bin:/bin
-export MAX_MODEL_LEN=2048 GPU_MEM_UTIL=0.90 API_KEY=aria-tsc
+export CUDA_VISIBLE_DEVICES=$idx NVIDIA_VISIBLE_DEVICES=$idx NVIDIA_DRIVER_CAPABILITIES=compute,utility
 export HF_HUB_CACHE=/models/hub HF_HUB_ENABLE_HF_TRANSFER=1
-export VLLM_SWITCH_TIMEOUT_SEC=1800 VLLM_ENABLE_RESPONSES_API_STORE=1
 export POW_PROCESSOR_MODE=cpp POW_PROCESSOR_FALLBACK=1
-export POW_EGRESS_MODE=broker ZMQ_PUSH_HOST=127.0.0.1 ZMQ_PUSH_PORT=7002
+export VLLM_TSC_POW_PROCESSOR_MODE=cpp VLLM_TSC_POW_PROCESSOR_FALLBACK=1
+export VLLM_TSC_POW_EGRESS_MODE=broker VLLM_TSC_ZMQ_PUSH_HOST=127.0.0.1 VLLM_TSC_ZMQ_PUSH_PORT=$proof_port VLLM_TSC_POW_PROOF_VERSION=3
 export MODEL_NAME="$MODEL_NAME" MODEL_COMMIT="$MODEL_COMMIT"
-export VLLM_HOST=0.0.0.0 VLLM_PORT=8000 VLLM_CONTROL_PORT=8001
-export NVIDIA_VISIBLE_DEVICES=all NVIDIA_DRIVER_CAPABILITIES=compute,utility
-cd $VROOT/app && exec $VROOT/usr/bin/python3.10 vllm_supervisor.py
+exec $VROOT/usr/local/bin/vllm serve "$MODEL_NAME" --trust-remote-code --enforce-eager --tensor-parallel-size 1 --max-num-seqs 32 --host 127.0.0.1 --port $port --api-key aria-tsc --download-dir /models/hub --load-format safetensors --max-model-len 2048 --enable-prompt-tokens-details --generation-config vllm --revision "$MODEL_COMMIT" --gpu-memory-utilization 0.90
 EOF
-chmod +x /root/run_vllm_host.sh
-echo "[G] starting vLLM host-run ..."
-( bash /root/run_vllm_host.sh 2>&1 | stdbuf -oL sed 's/^/[vllm] /' ) &
-ok=0
-for i in $(seq 1 360); do curl -sf http://127.0.0.1:8000/health >/dev/null 2>&1 && { echo "[G] vLLM HEALTHY ${i}0s"; ok=1; break; }; sleep 10; done
-[ "$ok" = 1 ] || echo "[G] WARN vLLM not healthy 60m"
+  chmod +x "$dir/run_vllm.sh"
+  nohup setsid bash "$dir/run_vllm.sh" >"$dir/vllm.log" 2>&1 </dev/null &
+}
 
-# ---- 6) proxy host-run ------------------------------------------------------
-cat > /root/run_proxy_host.sh <<EOF
+start_proxy() {
+  local idx="$1" port="$2" proof_port="$3" http_port="$4" dir="$WORKDIR/$idx"
+  cat > "$dir/run_proxy.sh" <<EOF
 #!/usr/bin/env bash
-set +e
+set -e
 export PYTHONHOME=$PROOT/usr/local
 export PYTHONPATH=$PROOT/app/src:$PROOT/usr/local/lib/python3.10/site-packages:$PROOT/usr/local/lib/python3.10/dist-packages:$PROOT/usr/lib/python3/dist-packages
 export LD_LIBRARY_PATH=$PROOT/usr/local/lib:$PROOT/usr/lib/x86_64-linux-gnu:$PROOT/lib/x86_64-linux-gnu
 export PATH=$PROOT/usr/local/bin:$PROOT/usr/bin:/usr/bin:/bin
-export WORKER_MODE=broker STANDALONE_MODE=true MINING_ENABLED=true
+export WORKER_MODE=broker STANDALONE_MODE=true MINING_ENABLED=true HTTP_PORT=$http_port
 export BROKER_WS_URL="wss://pool.ariabrain.com/tsc-pool/ws" X_WORKER_TOKEN="$WALLET"
-export TARGET_URL="http://127.0.0.1:8000" BACKEND_CONTROL_URL="http://127.0.0.1:8001"
+export TARGET_URL="http://127.0.0.1:$port" BACKEND_CONTROL_URL="http://127.0.0.1:$((port+1))"
 export API_KEY=aria-tsc MODEL_API_URL="https://pool.ariabrain.com/tsc-node-api" MODEL_API_KEY="super-secret-token"
 export MODEL_DIFFICULTY_NORMALIZER=1000000 MAX_CONTEXT_WINDOW=2048 MAX_OUTPUT_TOKENS=2048
+export DUMMY_MINING_API=completions BROKER_STALE_MESSAGE_TIMEOUT_SECONDS=90
 export MODEL_NAME="$MODEL_NAME" MODEL_COMMIT="$MODEL_COMMIT"
-export PROOF_COLLECTOR_PORT=7002 ZMQ_PULL_PORT=7002 PROOF_CACHE_ENABLED=true POW_PROOF_VERSION=3
-cd $PROOT/app/src && echo "[proxy] launching wallet=$WALLET (fee->$WALLET)" && exec $PROOT/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 --library-path $PROOT/usr/local/lib:$PROOT/usr/lib/x86_64-linux-gnu:$PROOT/lib/x86_64-linux-gnu $PROOT/usr/local/bin/python3 main.py
+export PROOF_COLLECTOR_PORT=$proof_port ZMQ_PULL_PORT=$proof_port PROOF_CACHE_ENABLED=true POW_PROOF_VERSION=3
+cd $PROOT/app/src && exec $PROOT/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 --library-path $PROOT/usr/local/lib:$PROOT/usr/lib/x86_64-linux-gnu:$PROOT/lib/x86_64-linux-gnu $PROOT/usr/local/bin/python3 main.py
 EOF
-chmod +x /root/run_proxy_host.sh
-echo "[G] starting proxy ..."
-bash /root/run_proxy_host.sh 2>&1 | stdbuf -oL sed 's/^/[proxy] /'
-echo "[G] proxy exited $(date -u)"; sleep infinity
+  chmod +x "$dir/run_proxy.sh"
+  nohup setsid bash "$dir/run_proxy.sh" >"$dir/proxy.log" 2>&1 </dev/null &
+}
+
+for idx in $(seq 0 $((WORKER_COUNT - 1))); do
+  port=$((8000 + idx)); proof_port=$((7002 + idx)); http_port=$((8080 + idx))
+  echo "[G] starting vLLM worker=$idx gpu=$idx api=$port proof=$proof_port"
+  start_vllm "$idx" "$port" "$proof_port"
+  ok=0
+  for attempt in $(seq 1 360); do
+    curl -sf "http://127.0.0.1:$port/health" >/dev/null 2>&1 && { ok=1; break; }
+    sleep 10
+  done
+  [ "$ok" = 1 ] || { echo "[G] ERROR: vLLM worker $idx did not become healthy"; tail -n 80 "$WORKDIR/$idx/vllm.log"; exit 1; }
+  echo "[G] vLLM worker=$idx healthy; starting proxy"
+  start_proxy "$idx" "$port" "$proof_port" "$http_port"
+done
+
+echo "[G] all worker pairs launched; logs under $WORKDIR"
+tail -q -n +1 -F "$WORKDIR"/*/vllm.log "$WORKDIR"/*/proxy.log

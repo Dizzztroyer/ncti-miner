@@ -53,7 +53,24 @@ curl -fsSL https://raw.githubusercontent.com/Dizzztroyer/ncti-miner/main/finish_
 3. Start the instance and follow its logs in the Vast.ai UI. The script stays
    in the foreground deliberately, so the on-start log remains useful.
 4. Wait for the model download, vLLM initialization, and proxy connection.
-   The first launch is much slower than restarts.
+The first launch is much slower than restarts.
+
+### Multiple 24 GB GPUs
+
+For a host with multiple 24 GB GPUs, set `WORKER_COUNT` to the number of
+cards to use. The script starts one independent vLLM and AriaPool worker per
+GPU, each with a separate local API and proof-collector port. This is more
+useful for Qwen3-8B than tensor-parallel sharding because the model already
+fits on one 24 GB GPU.
+
+```bash
+export WALLET='tc1replace_with_your_tsc_address'
+export WORKER_COUNT=4
+curl -fsSL https://raw.githubusercontent.com/Dizzztroyer/ncti-miner/main/finish_github.sh | bash
+```
+
+Use a four-GPU host only after confirming the hourly rate and allow at least
+60 GB of free disk for the shared runtime, model cache, and proof files.
 
 The script downloads the prepared runtime layers from the public GitHub release
 `tsc-vllm-r6`; the Qwen3-8B model downloads separately from Hugging Face.
