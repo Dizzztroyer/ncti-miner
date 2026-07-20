@@ -22,12 +22,23 @@ export HF_HUB_CACHE=/models/hub; mkdir -p /models/hub /data
 echo "[G] GPU:"; nvidia-smi -L 2>/dev/null | head -1
 
 # ---- 1) pull assets from GitHub (fast, retries) -----------------------------
-get(){ curl -fL --connect-timeout 20 --max-time 300 --retry 15 --retry-delay 5 -C - -o "/root/$1" "$REL/$1" && echo "[G] got $1 ($(stat -c%s /root/$1)B)"; }
-get miner-proxy-v16.tgz
+get(){
+  local name="$1" attempt
+  for attempt in $(seq 1 20); do
+    if curl -fL --connect-timeout 20 --speed-time 90 --speed-limit 1024 -C - -o "/root/$name" "$REL/$name"; then
+      echo "[G] got $name ($(stat -c%s /root/$name)B)"
+      return 0
+    fi
+    echo "[G] retry $attempt/20 for $name"
+    sleep 5
+  done
+  return 1
+}
+get miner-proxy-v16.tgz || exit 1
 for i in $(seq -w 0 25); do
   i=$(printf '%02d' "$((10#$i))")
   curl -fsL --retry 2 -o /dev/null -r 0-0 "$REL/vllm.part.$i" 2>/dev/null || { echo "[G] no part $i (end)"; break; }
-  get "vllm.part.$i"
+  get "vllm.part.$i" || exit 1
 done
 echo "[G] assembling vllm.tgz ..."
 cat /root/vllm.part.* > /root/vllm.tgz && rm -f /root/vllm.part.*
