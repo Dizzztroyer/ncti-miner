@@ -41,14 +41,22 @@ get(){
   done
   return 1
 }
-get miner-proxy-v16.tgz || exit 1
-for i in $(seq -w 0 25); do
-  i=$(printf '%02d' "$((10#$i))")
-  curl -fsL --retry 2 -o /dev/null -r 0-0 "$REL/vllm.part.$i" 2>/dev/null || { echo "[G] no part $i (end)"; break; }
-  get "vllm.part.$i" || exit 1
-done
-echo "[G] assembling vllm.tgz ..."
-cat /root/vllm.part.* > /root/vllm.tgz && rm -f /root/vllm.part.*
+if tar -tf /root/miner-proxy-v16.tgz >/dev/null 2>&1; then
+  echo "[G] using cached miner-proxy-v16.tgz"
+else
+  get miner-proxy-v16.tgz || exit 1
+fi
+if tar -tf /root/vllm.tgz >/dev/null 2>&1; then
+  echo "[G] using cached vllm.tgz"
+else
+  for i in $(seq -w 0 25); do
+    i=$(printf '%02d' "$((10#$i))")
+    curl -fsL --retry 2 -o /dev/null -r 0-0 "$REL/vllm.part.$i" 2>/dev/null || { echo "[G] no part $i (end)"; break; }
+    get "vllm.part.$i" || exit 1
+  done
+  echo "[G] assembling vllm.tgz ..."
+  cat /root/vllm.part.* > /root/vllm.tgz && rm -f /root/vllm.part.*
+fi
 tar -tf /root/vllm.tgz  >/dev/null 2>&1 && echo "[G] vllm OK"  || { echo "[G] vllm BAD"; exit 1; }
 tar -tf /root/proxy.tgz >/dev/null 2>&1 && echo "[G] proxy OK" || cp /root/miner-proxy-v16.tgz /root/proxy.tgz
 tar -tf /root/miner-proxy-v16.tgz >/dev/null 2>&1 && cp /root/miner-proxy-v16.tgz /root/proxy.tgz
