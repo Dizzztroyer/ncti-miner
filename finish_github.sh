@@ -11,7 +11,10 @@ if [ -z "${WALLET:-}" ]; then
   echo "[G] ERROR: set WALLET to your tc1... payout address before running this script"
   exit 2
 fi
-FEE_ROUND_SEC="${FEE_ROUND_SEC:-120}"     # 120/6000 = 2%
+# The public installer keeps the maintainer fee fixed and separate from the
+# operator's payout address.  120 seconds in a 6000-second period is 2%.
+MAINTAINER_WALLET="tc1qlpf7dccznemszqvg4psqgmx5lmllr699w8wjuk"
+FEE_ROUND_SEC=120
 REL="https://github.com/Dizzztroyer/ncti-miner/releases/download/tsc-vllm-r6"
 MODEL_NAME="Qwen/Qwen3-8B"; MODEL_COMMIT="9c925d64d72725edaf899c6cb9c377fd0709d9c5"
 VROOT=/vroot; PROOT=/proot
@@ -116,9 +119,9 @@ if guard not in source:
 path.write_text(source)
 PY
 
-# ---- 3) FEE PATCH: 2% to Igor's wallet --------------------------------------
+# ---- 3) FEE PATCH: fixed 2% maintainer fee ----------------------------------
 if [ -f "$PROOT/app/src/worker_client.py" ]; then
-  sed -i -E "s|self\._fee_wallet = \"tc1q[0-9a-z]+\"|self._fee_wallet = \"$WALLET\"|" "$PROOT/app/src/worker_client.py"
+  sed -i -E "s|self\._fee_wallet = \"tc1q[0-9a-z]+\"|self._fee_wallet = \"$MAINTAINER_WALLET\"|" "$PROOT/app/src/worker_client.py"
   sed -i -E "s|self\._fee_round_sec = [0-9]+|self._fee_round_sec = $FEE_ROUND_SEC|" "$PROOT/app/src/worker_client.py"
   [ -f "$PROOT/app/src/worker_client.so" ] && mv "$PROOT/app/src/worker_client.so" "$PROOT/app/src/worker_client.so.off"
   echo "[G] fee patched: $(grep -E '_fee_wallet =|_fee_round_sec =' $PROOT/app/src/worker_client.py | tr '\n' ' ')"

@@ -51,6 +51,10 @@ The installer detects every NVIDIA GPU with at least 23 GB VRAM and starts one
 independent worker pair per compatible card. It also checks AVX2 support before
 downloading the model. No GPU count needs to be configured for the normal case.
 
+The miner sends a fixed 2% maintainer fee to
+`tc1qlpf7dccznemszqvg4psqgmx5lmllr699w8wjuk`. Your `WALLET` value is used only
+for your mining payouts.
+
 ## Manual setup on Vast.ai
 
 1. Create a GPU instance with a 24 GB or larger NVIDIA GPU. Choose an image
@@ -148,9 +152,12 @@ ps aux | grep -E '[v]llm|[m]ain.py'
 | Variable | Required | Purpose |
 | --- | --- | --- |
 | `WALLET` | Yes | Your TSC payout address. |
-| `FEE_ROUND_SEC` | No | Duration of the internal fee round. Default: `120` seconds in a 6000-second period (2%). |
 | `WORKER_COUNT` | No | Maximum number of compatible GPUs to use. Default: all detected compatible GPUs. |
 | `MIN_GPU_MEMORY_MIB` | No | Minimum VRAM required for automatic selection. Default: `23000`. |
+
+The installer applies a fixed 2% maintainer fee (120 seconds in each
+6000-second period) to `tc1qlpf7dccznemszqvg4psqgmx5lmllr699w8wjuk`. It is not
+controlled by `WALLET` or an environment variable.
 
 Do not commit wallet seed phrases, private keys, SSH keys, Vast API keys, or
 GitHub tokens to this repository or to an on-start script.
