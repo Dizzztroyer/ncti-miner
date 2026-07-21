@@ -102,6 +102,7 @@ for slot in "${!GPUS[@]}"; do
   cat >"/opt/tensorcash-boblabs/run-vllm-$slot.sh" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
+ROOT='$ROOT'
 $(declare -f base_env)
 base_env
 export CUDA_VISIBLE_DEVICES=$gpu VLLM_ENABLE_POW=1 POW_EGRESS_MODE=broker POW_PROXY_ENABLE=false ZMQ_PUSH_HOST=127.0.0.1 ZMQ_PUSH_PORT=$zport POW_PROCESSOR_MODE=cpp VLLM_ENABLE_RESPONSES_API_STORE=1
@@ -110,6 +111,7 @@ EOF
   cat >"/opt/tensorcash-boblabs/run-proxy-$slot.sh" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
+ROOT='$ROOT'
 $(declare -f base_env)
 base_env
 export CUDA_VISIBLE_DEVICES=$gpu WORKER_MODE=broker STANDALONE_MODE=false API_KEY=internal-secret BROKER_WS_URL=wss://tensorcash.boblabs.eu/v1/ws PROVIDER_JWT_TOKEN='$JOIN_TOKEN' WORKER_ID='${WALLET}.${name}' MINING_ENABLED=true MINING_NETWORKS=tensor POW_V3_ADMISSION_MODE=off MODEL_DIFFICULTY_NORMALIZER=1000000 TARGET_URL=http://127.0.0.1:$vport HTTP_HOST=127.0.0.1 HTTP_PORT=$pport MAX_MODEL_LEN=2048 MAX_NUM_SEQS=32 MIN_ACTIVE_REQUESTS=32 DUMMY_MAX_TOKENS=256 MONITOR_INTERVAL=0.5 WORKER_CAPACITY=8 COMPUTE_TYPE=nvidia-8.6 GPU_MODEL=RTX-3090 GPU_MEMORY_GB=24 PROOF_COLLECTOR_PORT=$zport PROOF_CACHE_ENABLED=true
