@@ -270,7 +270,7 @@ export VLLM_TSC_POW_EGRESS_MODE=broker VLLM_TSC_ZMQ_PUSH_HOST=127.0.0.1 VLLM_TSC
 export VLLM_TSC_POW_SAVE_TO_DISK=1
 export MODEL_NAME="$MODEL_NAME" MODEL_COMMIT="$MODEL_COMMIT"
 while true; do
-  $VROOT/usr/local/bin/vllm serve "$MODEL_PATH" --served-model-name "$MODEL_NAME" --trust-remote-code --enforce-eager --tensor-parallel-size 1 --max-num-seqs 32 --host 127.0.0.1 --port $port --api-key aria-tsc --download-dir /models/hub --load-format safetensors --max-model-len 2048 --enable-prompt-tokens-details --generation-config vllm --gpu-memory-utilization 0.90
+  $VROOT/usr/local/bin/vllm serve "$MODEL_PATH" --served-model-name "$MODEL_NAME" --revision "$MODEL_COMMIT" --trust-remote-code --enforce-eager --tensor-parallel-size 1 --max-num-seqs 32 --host 127.0.0.1 --port $port --api-key aria-tsc --download-dir /models/hub --load-format safetensors --max-model-len 2048 --enable-prompt-tokens-details --generation-config vllm --gpu-memory-utilization 0.90
   rc=\$?
   echo "[worker-$idx] vLLM exited rc=\$rc; restarting in 15s" >&2
   sleep 15
