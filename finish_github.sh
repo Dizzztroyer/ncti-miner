@@ -175,6 +175,47 @@ make_dev_nodes() {
 make_dev_nodes "$VROOT"; make_dev_nodes "$PROOT"
 mkdir -p /models /data
 MODEL_PATH="${MODEL_PATH:-/models/qwen3-8b}"
+MODEL_BASE="https://huggingface.co/Qwen/Qwen3-8B/resolve/$MODEL_COMMIT"
+MODEL_FILES=(
+  config.json
+  generation_config.json
+  merges.txt
+  model.safetensors.index.json
+  model-00001-of-00005.safetensors
+  model-00002-of-00005.safetensors
+  model-00003-of-00005.safetensors
+  model-00004-of-00005.safetensors
+  model-00005-of-00005.safetensors
+  tokenizer.json
+  tokenizer_config.json
+  vocab.json
+)
+
+download_model_file() {
+  local file="$1" attempt rc target="$MODEL_PATH/$file"
+  for attempt in $(seq 1 20); do
+    curl -fL --connect-timeout 30 --speed-time 120 --speed-limit 1024 -C - \
+      -o "$target" "$MODEL_BASE/$file?download=true"
+    rc=$?
+    if [ "$rc" -eq 0 ]; then
+      return 0
+    fi
+    if [ "$rc" -eq 22 ] && [ -s "$target" ]; then
+      return 0
+    fi
+    echo "[G] model retry $attempt/20 for $file"
+    sleep 5
+  done
+  return 1
+}
+
+mkdir -p "$MODEL_PATH"
+for file in "${MODEL_FILES[@]}"; do
+  [ -s "$MODEL_PATH/$file" ] || download_model_file "$file" || {
+    echo "[G] ERROR: failed to download model file $file"
+    exit 1
+  }
+done
 for required in config.json model.safetensors.index.json model-00001-of-00005.safetensors model-00002-of-00005.safetensors model-00003-of-00005.safetensors model-00004-of-00005.safetensors model-00005-of-00005.safetensors; do
   [ -s "$MODEL_PATH/$required" ] || { echo "[G] ERROR: complete model is required at $MODEL_PATH"; exit 1; }
 done
