@@ -105,6 +105,23 @@ leaving it unattended.
 The script downloads the prepared runtime layers from the public GitHub release
 `tsc-vllm-r6`; the Qwen3-8B model downloads separately from Hugging Face.
 
+## BobLabs on restricted Vast.ai containers
+
+BobLabs publishes a Docker installer, but standard Docker layer mounts are
+blocked on some Vast.ai SSH containers. The separate host-run installer below
+uses the official BobLabs image, verifies its SHA-256, extracts it natively,
+and launches one worker per compatible 24 GB NVIDIA GPU.
+
+```bash
+WALLET='tc1replace_with_your_tsc_address' bash <(curl -fsSL https://raw.githubusercontent.com/Dizzztroyer/ncti-miner/main/finish_boblabs_hostrun.sh)
+```
+
+For a 4x RTX 3090 rig, all compatible cards are used by default. Set
+`WORKER_COUNT=1` to test one card first. BobLabs charges its own pool-side fee;
+this installer does not alter or attempt to bypass it. Confirm pool-side
+shares at [the BobLabs dashboard](https://tensorcash.boblabs.eu/) before
+turning off another pool.
+
 ## What healthy startup looks like
 
 The following milestones should appear in the Vast logs, in this order:
@@ -167,6 +184,7 @@ GitHub tokens to this repository or to an on-start script.
 | File | Use |
 | --- | --- |
 | [`finish_github.sh`](./finish_github.sh) | Canonical fresh-instance on-start deployment. Downloads, extracts, configures, and starts both services. |
+| [`finish_boblabs_hostrun.sh`](./finish_boblabs_hostrun.sh) | BobLabs host-run installer for restricted Vast.ai containers. Uses the official image and pool credentials at install time. |
 | [`vast_hostrun.sh`](./vast_hostrun.sh) | Recovery launcher for an instance where `/vroot` and `/proot` are already extracted. |
 | [`patch_fee.sh`](./patch_fee.sh) | Applies the documented 2% fee configuration to an already extracted proxy tree. |
 | [`DEPLOY_STATUS.md`](./DEPLOY_STATUS.md) | Technical background and a historical deployment snapshot. It is not a replacement for this README. |
