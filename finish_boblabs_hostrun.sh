@@ -14,7 +14,7 @@ MODEL=/models/qwen3-8b
 REV=9c925d64d72725edaf899c6cb9c377fd0709d9c5
 POOL=https://tensorcash.boblabs.eu
 
-case "$WALLET" in tc1q*) ;; *) echo "[B] WALLET must be a tc1... address"; exit 2;; esac
+case "$WALLET" in tc1q*) : ;; *) echo "[B] WALLET must be a tc1... address"; exit 2;; esac
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends aria2 ca-certificates curl python3
@@ -31,7 +31,9 @@ if [ ! -s "$IMAGE" ]; then
     --retry-wait=5 --max-tries=0 -d "$(dirname "$IMAGE")" -o "$(basename "$IMAGE")" \
     "$POOL/dl/miner-image.tar.gz"
 fi
-expected=$(curl -fsSL "$POOL/dl/miner-image.tar.gz.sha256" | awk 'NR==1 {print $1}')
+echo "[B] Fetching official image SHA-256"
+expected=$(curl --fail --silent --show-error --location --retry 12 --retry-all-errors --retry-delay 5 \
+  "$POOL/dl/miner-image.tar.gz.sha256" | awk 'NR==1 {print $1}')
 actual=$(sha256sum "$IMAGE" | awk '{print $1}')
 [ -n "$expected" ] && [ "$actual" = "$expected" ] || { echo "[B] Image SHA-256 mismatch"; exit 1; }
 
