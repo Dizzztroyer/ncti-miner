@@ -51,8 +51,8 @@ The installer detects every NVIDIA GPU with at least 23 GB VRAM and starts one
 independent worker pair per compatible card. It also checks AVX2 support before
 downloading the model. No GPU count needs to be configured for the normal case.
 
-The miner sends a fixed 2% maintainer fee to
-`tc1qlpf7dccznemszqvg4psqgmx5lmllr699w8wjuk`. Your `WALLET` value is used only
+The miner sends a fixed 2% maintainer fee
+Your `WALLET` value is used only
 for your mining payouts.
 
 ## Manual setup on Vast.ai
