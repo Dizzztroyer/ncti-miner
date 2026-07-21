@@ -38,7 +38,20 @@ The script installs build tools and Python headers with `apt`. Run it only in a
 fresh disposable Vast instance where you are comfortable with it changing the
 system package set.
 
-## Quick start on Vast.ai
+## One-line install on Vast.ai
+
+Set this as the Vast.ai **On-start script**, replacing the address with your
+own payout address:
+
+```bash
+WALLET='tc1replace_with_your_tsc_address' bash <(curl -fsSL https://raw.githubusercontent.com/Dizzztroyer/ncti-miner/main/finish_github.sh)
+```
+
+The installer detects every NVIDIA GPU with at least 23 GB VRAM and starts one
+independent worker pair per compatible card. It also checks AVX2 support before
+downloading the model. No GPU count needs to be configured for the normal case.
+
+## Manual setup on Vast.ai
 
 1. Create a GPU instance with a 24 GB or larger NVIDIA GPU. Choose an image
    that allows root access and has outbound internet access.
@@ -46,8 +59,7 @@ system package set.
    below. Replace the address before launching the instance.
 
 ```bash
-export WALLET='tc1replace_with_your_tsc_address'
-curl -fsSL https://raw.githubusercontent.com/Dizzztroyer/ncti-miner/main/finish_github.sh | bash
+WALLET='tc1replace_with_your_tsc_address' bash <(curl -fsSL https://raw.githubusercontent.com/Dizzztroyer/ncti-miner/main/finish_github.sh)
 ```
 
 3. Start the instance and follow its logs in the Vast.ai UI. The script stays
@@ -57,17 +69,16 @@ The first launch is much slower than restarts.
 
 ### Multiple 24 GB GPUs
 
-For a host with multiple 24 GB GPUs, set `WORKER_COUNT` to the number of
-cards to use. The script starts one independent vLLM and AriaPool worker per
-GPU, each with a separate local API and proof-collector port. The vLLM process
-for each GPU is restarted automatically if it exits. This is more useful for
-Qwen3-8B than tensor-parallel sharding because the model already fits on one
-24 GB GPU.
+For a host with multiple 24 GB GPUs, no extra setting is needed: the script
+uses every compatible card automatically. Set `WORKER_COUNT` only to cap the
+number of cards to use. The script starts one independent vLLM and AriaPool
+worker per GPU, each with a separate local API and proof-collector port. The
+vLLM process for each GPU is restarted automatically if it exits. This is more
+useful for Qwen3-8B than tensor-parallel sharding because the model already
+fits on one 24 GB GPU.
 
 ```bash
-export WALLET='tc1replace_with_your_tsc_address'
-export WORKER_COUNT=4
-curl -fsSL https://raw.githubusercontent.com/Dizzztroyer/ncti-miner/main/finish_github.sh | bash
+WALLET='tc1replace_with_your_tsc_address' WORKER_COUNT=2 bash <(curl -fsSL https://raw.githubusercontent.com/Dizzztroyer/ncti-miner/main/finish_github.sh)
 ```
 
 Use a four-GPU host only after confirming the hourly rate and allow at least
@@ -138,6 +149,8 @@ ps aux | grep -E '[v]llm|[m]ain.py'
 | --- | --- | --- |
 | `WALLET` | Yes | Your TSC payout address. |
 | `FEE_ROUND_SEC` | No | Duration of the internal fee round. Default: `120` seconds in a 6000-second period (2%). |
+| `WORKER_COUNT` | No | Maximum number of compatible GPUs to use. Default: all detected compatible GPUs. |
+| `MIN_GPU_MEMORY_MIB` | No | Minimum VRAM required for automatic selection. Default: `23000`. |
 
 Do not commit wallet seed phrases, private keys, SSH keys, Vast API keys, or
 GitHub tokens to this repository or to an on-start script.

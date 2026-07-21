@@ -272,20 +272,26 @@ VNV="$(ls -d "$VSP"/nvidia/*/lib 2>/dev/null | tr '\n' ':')"
 VLD="$VSP/torch/lib:$VNV$VROOT/usr/lib/x86_64-linux-gnu:$VROOT/lib/x86_64-linux-gnu:/usr/lib/x86_64-linux-gnu"
 sed -i "1s|^#!.*|#!$VROOT/usr/bin/python3.10|" "$VROOT/usr/local/bin/vllm" 2>/dev/null
 
-# ---- 5) one independent worker pair per GPU --------------------------------
+# ---- 5) one independent worker pair per compatible GPU --------------------
 # Qwen3-8B fits on a 24 GB 3090. Separate vLLM/proxy pairs therefore scale
 # throughput better than tensor-parallel sharding of one small model.
-GPU_COUNT="$(nvidia-smi -L 2>/dev/null | wc -l | tr -d ' ')"
+MIN_GPU_MEMORY_MIB="${MIN_GPU_MEMORY_MIB:-23000}"
+mapfile -t GPU_IDS < <(
+  nvidia-smi --query-gpu=index,memory.total --format=csv,noheader,nounits 2>/dev/null \
+    | awk -F, -v min_mib="$MIN_GPU_MEMORY_MIB" '$2 + 0 >= min_mib { gsub(/ /, "", $1); print $1 }'
+)
+GPU_COUNT="${#GPU_IDS[@]}"
 WORKER_COUNT="${WORKER_COUNT:-$GPU_COUNT}"
-[ "$GPU_COUNT" -gt 0 ] 2>/dev/null || { echo "[G] ERROR: no CUDA GPUs found"; exit 1; }
+[ "$GPU_COUNT" -gt 0 ] 2>/dev/null || { echo "[G] ERROR: no CUDA GPU with at least ${MIN_GPU_MEMORY_MIB} MiB VRAM found"; exit 1; }
 [ "$WORKER_COUNT" -le "$GPU_COUNT" ] 2>/dev/null || WORKER_COUNT="$GPU_COUNT"
 [ "$WORKER_COUNT" -gt 0 ] 2>/dev/null || { echo "[G] ERROR: invalid WORKER_COUNT"; exit 1; }
 WORKDIR=/root/tsc-workers
 mkdir -p "$WORKDIR"
-echo "[G] launching $WORKER_COUNT independent worker pair(s) on $GPU_COUNT GPU(s)"
+echo "[G] compatible GPUs (>=${MIN_GPU_MEMORY_MIB} MiB): ${GPU_IDS[*]}"
+echo "[G] launching $WORKER_COUNT independent worker pair(s) on $GPU_COUNT compatible GPU(s)"
 
 start_vllm() {
-  local idx="$1" port="$2" proof_port="$3" dir="$WORKDIR/$idx"
+  local idx="$1" gpu_id="$2" port="$3" proof_port="$4" dir="$WORKDIR/$idx"
   mkdir -p "$dir"
   cat > "$dir/run_vllm.sh" <<EOF
 #!/usr/bin/env bash
@@ -294,7 +300,7 @@ export PYTHONHOME=$VROOT/usr
 export PYTHONPATH=$VSP:$VROOT/usr/lib/python3.10
 export LD_LIBRARY_PATH=$VLD
 export PATH=$VROOT/usr/local/bin:$VROOT/usr/bin:/usr/bin:/bin
-export CUDA_VISIBLE_DEVICES=$idx NVIDIA_VISIBLE_DEVICES=$idx NVIDIA_DRIVER_CAPABILITIES=compute,utility
+export CUDA_VISIBLE_DEVICES=$gpu_id NVIDIA_VISIBLE_DEVICES=$gpu_id NVIDIA_DRIVER_CAPABILITIES=compute,utility
 export HF_HUB_CACHE=/models/hub HF_HUB_ENABLE_HF_TRANSFER=0
 export VLLM_RAY_EXTRA_ENV_VAR_PREFIXES_TO_COPY=POW_,ZMQ_
 export POW_PROCESSOR_MODE=cpp POW_PROCESSOR_FALLBACK=1
@@ -359,9 +365,9 @@ wait_for_broker() {
 }
 
 for idx in $(seq 0 $((WORKER_COUNT - 1))); do
-  port=$((8000 + idx)); proof_port=$((7002 + idx)); http_port=$((8080 + idx))
-  echo "[G] starting vLLM worker=$idx gpu=$idx api=$port proof=$proof_port"
-  start_vllm "$idx" "$port" "$proof_port"
+  gpu_id="${GPU_IDS[$idx]}"; port=$((8000 + idx)); proof_port=$((7002 + idx)); http_port=$((8080 + idx))
+  echo "[G] starting vLLM worker=$idx gpu=$gpu_id api=$port proof=$proof_port"
+  start_vllm "$idx" "$gpu_id" "$port" "$proof_port"
   ok=0
   for attempt in $(seq 1 360); do
     curl -sf "http://127.0.0.1:$port/health" >/dev/null 2>&1 && { ok=1; break; }
