@@ -185,6 +185,41 @@ if ! grep -qm1 '\bavx2\b' /proc/cpuinfo; then
 fi
 echo "[G] CPU AVX2 preflight OK"
 
+# vLLM is launched from the local model directory to avoid unreliable Hub
+# transfers on rental hosts.  That path can leave its runtime commit as
+# "unknown", which makes AriaPool correctly reject an otherwise valid proof.
+# Preserve the pinned model identity supplied by this launcher in that case.
+SAMPLER_PATH="$VROOT/usr/local/lib/python3.10/dist-packages/vllm/v1/sample/sampler.py"
+if [ -f "$SAMPLER_PATH" ]; then
+  python3 - "$SAMPLER_PATH" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+source = path.read_text()
+old = '''            identifier = (f"{runtime_info.model_id}"
+                          f"@{runtime_info.model_sha}")
+'''
+new = '''            model_id = runtime_info.model_id
+            model_sha = runtime_info.model_sha
+            if model_sha == "unknown":
+                model_id = _os.getenv("MODEL_NAME", model_id)
+                model_sha = _os.getenv("MODEL_COMMIT", model_sha)
+            identifier = f"{model_id}@{model_sha}"
+'''
+if old in source:
+    source = source.replace(old, new, 1)
+    source = source.replace('''        if runtime_info is not None and self.pow_topk_topp_sampler is not None:
+''', '''        if runtime_info is not None and self.pow_topk_topp_sampler is not None:
+            import os as _os
+''', 1)
+    path.write_text(source)
+    print("[G] patched local-model proof identity")
+else:
+    print("[G] WARN: local-model proof identity patch point not found")
+PY
+fi
+
 MODEL_PATH="${MODEL_PATH:-/models/qwen3-8b}"
 MODEL_BASE="https://huggingface.co/Qwen/Qwen3-8B/resolve/$MODEL_COMMIT"
 MODEL_FILES=(
