@@ -174,6 +174,17 @@ make_dev_nodes() {
 }
 make_dev_nodes "$VROOT"; make_dev_nodes "$PROOT"
 mkdir -p /models /data
+
+# The bundled chiavdf VDF extension uses AVX2 instructions.  Some consumer
+# Vast hosts expose older CPUs even when their GPUs are otherwise suitable;
+# fail before the large model download instead of crashing after a job arrives.
+if ! grep -qm1 '\bavx2\b' /proc/cpuinfo; then
+  echo "[G] ERROR: this host CPU does not expose AVX2; AriaPool's VDF sidecar cannot run here."
+  echo "[G] Choose a Vast offer on a newer CPU (EPYC/Xeon with AVX2) and retry."
+  exit 1
+fi
+echo "[G] CPU AVX2 preflight OK"
+
 MODEL_PATH="${MODEL_PATH:-/models/qwen3-8b}"
 MODEL_BASE="https://huggingface.co/Qwen/Qwen3-8B/resolve/$MODEL_COMMIT"
 MODEL_FILES=(
@@ -273,7 +284,7 @@ start_proxy() {
   local idx="$1" port="$2" proof_port="$3" http_port="$4" dir="$WORKDIR/$idx"
   cat > "$dir/run_proxy.sh" <<EOF
 #!/usr/bin/env bash
-set -e
+set -u
 export PYTHONHOME=$PROOT/usr/local
 export PYTHONPATH=$PROOT/app/src:$PROOT/usr/local/lib/python3.10/site-packages:$PROOT/usr/local/lib/python3.10/dist-packages:$PROOT/usr/lib/python3/dist-packages
 export LD_LIBRARY_PATH=$PROOT/usr/local/lib:$PROOT/usr/lib/x86_64-linux-gnu:$PROOT/lib/x86_64-linux-gnu
@@ -286,7 +297,13 @@ export MODEL_DIFFICULTY_NORMALIZER=1000000 MAX_CONTEXT_WINDOW=2048 MAX_OUTPUT_TO
 export DUMMY_MINING_API=completions BROKER_STALE_MESSAGE_TIMEOUT_SECONDS=90
 export MODEL_NAME="$MODEL_NAME" MODEL_COMMIT="$MODEL_COMMIT"
 export PROOF_COLLECTOR_PORT=$proof_port ZMQ_PULL_PORT=$proof_port PROOF_CACHE_ENABLED=true POW_PROOF_VERSION=3
-cd $PROOT/app/src && exec $PROOT/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 --library-path $PROOT/usr/local/lib:$PROOT/usr/lib/x86_64-linux-gnu:$PROOT/lib/x86_64-linux-gnu $PROOT/usr/local/bin/python3 main.py
+while true; do
+  cd $PROOT/app/src
+  $PROOT/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 --library-path $PROOT/usr/local/lib:$PROOT/usr/lib/x86_64-linux-gnu:$PROOT/lib/x86_64-linux-gnu $PROOT/usr/local/bin/python3 main.py
+  rc=\$?
+  echo "[worker-$idx] proxy exited rc=\$rc; restarting in 15s" >&2
+  sleep 15
+done
 EOF
   chmod +x "$dir/run_proxy.sh"
   nohup setsid bash "$dir/run_proxy.sh" >"$dir/proxy.log" 2>&1 </dev/null &
