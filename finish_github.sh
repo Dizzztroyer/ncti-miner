@@ -213,7 +213,7 @@ export POW_PROCESSOR_MODE=cpp POW_PROCESSOR_FALLBACK=1
 export VLLM_TSC_POW_PROCESSOR_MODE=cpp VLLM_TSC_POW_PROCESSOR_FALLBACK=1
 export VLLM_TSC_POW_EGRESS_MODE=broker VLLM_TSC_ZMQ_PUSH_HOST=127.0.0.1 VLLM_TSC_ZMQ_PUSH_PORT=$proof_port VLLM_TSC_POW_PROOF_VERSION=3
 export MODEL_NAME="$MODEL_NAME" MODEL_COMMIT="$MODEL_COMMIT"
-exec $VROOT/usr/local/bin/vllm serve "$MODEL_PATH" --trust-remote-code --enforce-eager --tensor-parallel-size 1 --max-num-seqs 32 --host 127.0.0.1 --port $port --api-key aria-tsc --download-dir /models/hub --load-format safetensors --max-model-len 2048 --enable-prompt-tokens-details --generation-config vllm --gpu-memory-utilization 0.90
+exec $VROOT/usr/local/bin/vllm serve "$MODEL_PATH" --served-model-name "$MODEL_NAME" --trust-remote-code --enforce-eager --tensor-parallel-size 1 --max-num-seqs 32 --host 127.0.0.1 --port $port --api-key aria-tsc --download-dir /models/hub --load-format safetensors --max-model-len 2048 --enable-prompt-tokens-details --generation-config vllm --gpu-memory-utilization 0.90
 EOF
   chmod +x "$dir/run_vllm.sh"
   nohup setsid bash "$dir/run_vllm.sh" >"$dir/vllm.log" 2>&1 </dev/null &
