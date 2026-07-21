@@ -17,7 +17,7 @@ POOL=https://tensorcash.boblabs.eu
 case "$WALLET" in tc1q*) : ;; *) echo "[B] WALLET must be a tc1... address"; exit 2;; esac
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq --no-install-recommends aria2 ca-certificates curl python3
+apt-get install -y -qq --no-install-recommends aria2 build-essential ca-certificates curl python3 python3.10-dev
 
 mapfile -t GPUS < <(nvidia-smi --query-gpu=index,memory.total --format=csv,noheader,nounits |
   awk -F, '$2+0 >= 23000 {gsub(/ /, "", $1); print $1}')
@@ -30,6 +30,13 @@ if [ ! -s "$IMAGE" ]; then
   aria2c --file-allocation=none --max-connection-per-server=8 --split=8 --min-split-size=16M \
     --retry-wait=5 --max-tries=0 -d "$(dirname "$IMAGE")" -o "$(basename "$IMAGE")" \
     "$POOL/dl/miner-image.tar.gz"
+fi
+
+# vLLM compiles a small native extension on the host.  The extracted runtime
+# needs the host's matching Python configuration header for that build.
+if [ -f /usr/include/x86_64-linux-gnu/python3.10/pyconfig.h ]; then
+  mkdir -p "$ROOT/usr/include/x86_64-linux-gnu/python3.10"
+  cp -f /usr/include/x86_64-linux-gnu/python3.10/pyconfig.h "$ROOT/usr/include/x86_64-linux-gnu/python3.10/"
 fi
 echo "[B] Fetching official image SHA-256"
 expected=$(curl --fail --silent --show-error --location --retry 12 --retry-all-errors --retry-delay 5 \
@@ -98,7 +105,7 @@ set -euo pipefail
 $(declare -f base_env)
 base_env
 export CUDA_VISIBLE_DEVICES=$gpu VLLM_ENABLE_POW=1 POW_EGRESS_MODE=broker POW_PROXY_ENABLE=false ZMQ_PUSH_HOST=127.0.0.1 ZMQ_PUSH_PORT=$zport POW_PROCESSOR_MODE=cpp VLLM_ENABLE_RESPONSES_API_STORE=1
-exec "$ROOT/usr/local/bin/vllm" serve "$MODEL" --served-model-name Qwen/Qwen3-8B --trust-remote-code --tensor-parallel-size 1 --max-num-seqs 32 --host 127.0.0.1 --port $vport --api-key internal-secret --download-dir /models/hub --load-format safetensors --max-model-len 2048 --enable-prompt-tokens-details --gpu-memory-utilization 0.85
+exec "$ROOT/usr/local/bin/vllm" serve "$MODEL" --served-model-name Qwen/Qwen3-8B --trust-remote-code --tensor-parallel-size 1 --max-num-seqs 32 --host 127.0.0.1 --port $vport --api-key internal-secret --download-dir /models/hub --load-format safetensors --max-model-len 2048 --enable-prompt-tokens-details --gpu-memory-utilization 0.85 --enforce-eager
 EOF
   cat >"/opt/tensorcash-boblabs/run-proxy-$slot.sh" <<EOF
 #!/usr/bin/env bash
