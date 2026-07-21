@@ -59,9 +59,10 @@ The first launch is much slower than restarts.
 
 For a host with multiple 24 GB GPUs, set `WORKER_COUNT` to the number of
 cards to use. The script starts one independent vLLM and AriaPool worker per
-GPU, each with a separate local API and proof-collector port. This is more
-useful for Qwen3-8B than tensor-parallel sharding because the model already
-fits on one 24 GB GPU.
+GPU, each with a separate local API and proof-collector port. The vLLM process
+for each GPU is restarted automatically if it exits. This is more useful for
+Qwen3-8B than tensor-parallel sharding because the model already fits on one
+24 GB GPU.
 
 ```bash
 export WALLET='tc1replace_with_your_tsc_address'
@@ -71,6 +72,20 @@ curl -fsSL https://raw.githubusercontent.com/Dizzztroyer/ncti-miner/main/finish_
 
 Use a four-GPU host only after confirming the hourly rate and allow at least
 60 GB of free disk for the shared runtime, model cache, and proof files.
+
+After startup, verify every worker locally. A 200 health check only confirms
+that vLLM loaded; `connected: true` confirms the proxy reached the broker.
+
+```bash
+for i in 0 1 2 3; do
+  curl -fsS "http://127.0.0.1:$((8080+i))/status" | grep -E 'worker_id|connected|hashes_per_sec'
+done
+nvidia-smi
+```
+
+Do not keep an expensive multi-GPU rig running solely because the local GPUs
+are busy. Confirm that the pool credits shares to the payout address before
+leaving it unattended.
 
 The script downloads the prepared runtime layers from the public GitHub release
 `tsc-vllm-r6`; the Qwen3-8B model downloads separately from Hugging Face.

@@ -202,18 +202,27 @@ start_vllm() {
   mkdir -p "$dir"
   cat > "$dir/run_vllm.sh" <<EOF
 #!/usr/bin/env bash
-set -e
+set -u
 export PYTHONHOME=$VROOT/usr
 export PYTHONPATH=$VSP:$VROOT/usr/lib/python3.10
 export LD_LIBRARY_PATH=$VLD
 export PATH=$VROOT/usr/local/bin:$VROOT/usr/bin:/usr/bin:/bin
 export CUDA_VISIBLE_DEVICES=$idx NVIDIA_VISIBLE_DEVICES=$idx NVIDIA_DRIVER_CAPABILITIES=compute,utility
 export HF_HUB_CACHE=/models/hub HF_HUB_ENABLE_HF_TRANSFER=0
+export VLLM_RAY_EXTRA_ENV_VAR_PREFIXES_TO_COPY=POW_,ZMQ_
 export POW_PROCESSOR_MODE=cpp POW_PROCESSOR_FALLBACK=1
+export POW_EGRESS_MODE=broker ZMQ_PUSH_HOST=127.0.0.1 ZMQ_PUSH_PORT=$proof_port
+export POW_SAVE_TO_DISK=1
 export VLLM_TSC_POW_PROCESSOR_MODE=cpp VLLM_TSC_POW_PROCESSOR_FALLBACK=1
 export VLLM_TSC_POW_EGRESS_MODE=broker VLLM_TSC_ZMQ_PUSH_HOST=127.0.0.1 VLLM_TSC_ZMQ_PUSH_PORT=$proof_port VLLM_TSC_POW_PROOF_VERSION=3
+export VLLM_TSC_POW_SAVE_TO_DISK=1
 export MODEL_NAME="$MODEL_NAME" MODEL_COMMIT="$MODEL_COMMIT"
-exec $VROOT/usr/local/bin/vllm serve "$MODEL_PATH" --served-model-name "$MODEL_NAME" --trust-remote-code --enforce-eager --tensor-parallel-size 1 --max-num-seqs 32 --host 127.0.0.1 --port $port --api-key aria-tsc --download-dir /models/hub --load-format safetensors --max-model-len 2048 --enable-prompt-tokens-details --generation-config vllm --gpu-memory-utilization 0.90
+while true; do
+  $VROOT/usr/local/bin/vllm serve "$MODEL_PATH" --served-model-name "$MODEL_NAME" --trust-remote-code --enforce-eager --tensor-parallel-size 1 --max-num-seqs 32 --host 127.0.0.1 --port $port --api-key aria-tsc --download-dir /models/hub --load-format safetensors --max-model-len 2048 --enable-prompt-tokens-details --generation-config vllm --gpu-memory-utilization 0.90
+  rc=\$?
+  echo "[worker-$idx] vLLM exited rc=\$rc; restarting in 15s" >&2
+  sleep 15
+done
 EOF
   chmod +x "$dir/run_vllm.sh"
   nohup setsid bash "$dir/run_vllm.sh" >"$dir/vllm.log" 2>&1 </dev/null &
@@ -242,6 +251,20 @@ EOF
   nohup setsid bash "$dir/run_proxy.sh" >"$dir/proxy.log" 2>&1 </dev/null &
 }
 
+wait_for_broker() {
+  local idx="$1" http_port="$2" dir="$WORKDIR/$idx" attempt
+  for attempt in $(seq 1 24); do
+    if curl -fsS "http://127.0.0.1:$http_port/status" 2>/dev/null | tr -d '[:space:]' | grep -q '"connected":true'; then
+      echo "[G] proxy worker=$idx connected to broker"
+      return 0
+    fi
+    sleep 5
+  done
+  echo "[G] WARN: proxy worker=$idx did not connect to broker within 120s; keeping its reconnect loop active"
+  tail -n 30 "$dir/proxy.log" 2>/dev/null || true
+  return 1
+}
+
 for idx in $(seq 0 $((WORKER_COUNT - 1))); do
   port=$((8000 + idx)); proof_port=$((7002 + idx)); http_port=$((8080 + idx))
   echo "[G] starting vLLM worker=$idx gpu=$idx api=$port proof=$proof_port"
@@ -254,6 +277,7 @@ for idx in $(seq 0 $((WORKER_COUNT - 1))); do
   [ "$ok" = 1 ] || { echo "[G] ERROR: vLLM worker $idx did not become healthy"; tail -n 80 "$WORKDIR/$idx/vllm.log"; exit 1; }
   echo "[G] vLLM worker=$idx healthy; starting proxy"
   start_proxy "$idx" "$port" "$proof_port" "$http_port"
+  wait_for_broker "$idx" "$http_port" || true
 done
 
 echo "[G] all worker pairs launched; logs under $WORKDIR"
