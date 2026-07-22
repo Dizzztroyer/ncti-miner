@@ -106,7 +106,12 @@ ROOT='$ROOT'
 $(declare -f base_env)
 base_env
 export CUDA_VISIBLE_DEVICES=$gpu VLLM_ENABLE_POW=1 POW_EGRESS_MODE=broker POW_PROXY_ENABLE=false ZMQ_PUSH_HOST=127.0.0.1 ZMQ_PUSH_PORT=$zport POW_PROCESSOR_MODE=cpp VLLM_ENABLE_RESPONSES_API_STORE=1
-exec "$ROOT/usr/local/bin/vllm" serve "$MODEL" --served-model-name Qwen/Qwen3-8B --trust-remote-code --tensor-parallel-size 1 --max-num-seqs 32 --host 127.0.0.1 --port $vport --api-key internal-secret --download-dir /models/hub --load-format safetensors --max-model-len 2048 --enable-prompt-tokens-details --gpu-memory-utilization 0.85 --enforce-eager
+while true; do
+  "$ROOT/usr/local/bin/vllm" serve "$MODEL" --served-model-name Qwen/Qwen3-8B --trust-remote-code --tensor-parallel-size 1 --max-num-seqs 32 --host 127.0.0.1 --port $vport --api-key internal-secret --download-dir /models/hub --load-format safetensors --max-model-len 2048 --enable-prompt-tokens-details --gpu-memory-utilization 0.85 --enforce-eager
+  status=\$?
+  echo "[B] vLLM exited for GPU $gpu with status \$status; restarting in 15 seconds" >&2
+  sleep 15
+done
 EOF
   cat >"/opt/tensorcash-boblabs/run-proxy-$slot.sh" <<EOF
 #!/usr/bin/env bash
@@ -116,7 +121,12 @@ $(declare -f base_env)
 base_env
 export CUDA_VISIBLE_DEVICES=$gpu WORKER_MODE=broker STANDALONE_MODE=false API_KEY=internal-secret BROKER_WS_URL=wss://tensorcash.boblabs.eu/v1/ws PROVIDER_JWT_TOKEN='$JOIN_TOKEN' WORKER_ID='${WALLET}.${name}' MINING_ENABLED=true MINING_NETWORKS=tensor POW_V3_ADMISSION_MODE=off MODEL_DIFFICULTY_NORMALIZER=1000000 TARGET_URL=http://127.0.0.1:$vport HTTP_HOST=127.0.0.1 HTTP_PORT=$pport MAX_MODEL_LEN=2048 MAX_NUM_SEQS=32 MIN_ACTIVE_REQUESTS=32 DUMMY_MAX_TOKENS=256 MONITOR_INTERVAL=0.5 WORKER_CAPACITY=8 COMPUTE_TYPE=nvidia-8.6 GPU_MODEL=RTX-3090 GPU_MEMORY_GB=24 PROOF_COLLECTOR_PORT=$zport PROOF_CACHE_ENABLED=true
 cd "$ROOT/app/miner-proxy/src"
-exec "$ROOT/usr/bin/python3.10" main.py
+while true; do
+  "$ROOT/usr/bin/python3.10" main.py
+  status=\$?
+  echo "[B] proxy exited for GPU $gpu with status \$status; restarting in 15 seconds" >&2
+  sleep 15
+done
 EOF
   chmod 700 "/opt/tensorcash-boblabs/run-vllm-$slot.sh" "/opt/tensorcash-boblabs/run-proxy-$slot.sh"
   nohup setsid "/opt/tensorcash-boblabs/run-vllm-$slot.sh" >"/opt/tensorcash-boblabs/vllm-$slot.log" 2>&1 </dev/null &
