@@ -26,25 +26,17 @@ if [ "$WORKER_COUNT" -gt 0 ] && [ "$WORKER_COUNT" -lt "${#GPUS[@]}" ]; then GPUS
 echo "[B] GPUs: ${GPUS[*]}"
 
 mkdir -p "$(dirname "$IMAGE")" "$MODEL" /data/boblabs-cache /data/boblabs-triton
-if [ ! -s "$IMAGE" ]; then
-  aria2c --file-allocation=none --max-connection-per-server=8 --split=8 --min-split-size=16M \
-    --retry-wait=5 --max-tries=0 -d "$(dirname "$IMAGE")" -o "$(basename "$IMAGE")" \
-    "$POOL/dl/miner-image.tar.gz"
-fi
-
-# vLLM compiles a small native extension on the host.  The extracted runtime
-# needs the host's matching Python configuration header for that build.
-if [ -f /usr/include/x86_64-linux-gnu/python3.10/pyconfig.h ]; then
-  mkdir -p "$ROOT/usr/include/x86_64-linux-gnu/python3.10"
-  cp -f /usr/include/x86_64-linux-gnu/python3.10/pyconfig.h "$ROOT/usr/include/x86_64-linux-gnu/python3.10/"
-fi
-echo "[B] Fetching official image SHA-256"
-expected=$(curl --fail --silent --show-error --location --retry 12 --retry-all-errors --retry-delay 5 \
-  "$POOL/dl/miner-image.tar.gz.sha256" | awk 'NR==1 {print $1}')
-actual=$(sha256sum "$IMAGE" | awk '{print $1}')
-[ -n "$expected" ] && [ "$actual" = "$expected" ] || { echo "[B] Image SHA-256 mismatch"; exit 1; }
-
 if [ ! -f "$ROOT/usr/local/bin/vllm" ]; then
+  if [ ! -s "$IMAGE" ]; then
+    aria2c --file-allocation=none --max-connection-per-server=8 --split=8 --min-split-size=16M \
+      --retry-wait=5 --max-tries=0 -d "$(dirname "$IMAGE")" -o "$(basename "$IMAGE")" \
+      "$POOL/dl/miner-image.tar.gz"
+  fi
+  echo "[B] Fetching official image SHA-256"
+  expected=$(curl --fail --silent --show-error --location --retry 12 --retry-all-errors --retry-delay 5 \
+    "$POOL/dl/miner-image.tar.gz.sha256" | awk 'NR==1 {print $1}')
+  actual=$(sha256sum "$IMAGE" | awk '{print $1}')
+  [ -n "$expected" ] && [ "$actual" = "$expected" ] || { echo "[B] Image SHA-256 mismatch"; exit 1; }
   rm -rf "$IMAGE_DIR" "$ROOT"; mkdir -p "$IMAGE_DIR" "$ROOT"
   tar -xzf "$IMAGE" -C "$IMAGE_DIR"
   python3 - "$IMAGE_DIR" "$ROOT" <<'PY'
@@ -66,6 +58,16 @@ for layer in layers:
             elif os.path.lexists(target): os.unlink(target)
     subprocess.run(["tar", "--exclude=.wh.*", "--exclude=*/.wh.*", "-xpf", path, "-C", root], check=True)
 PY
+  # The verified archive and Docker layers are only bootstrap material. The
+  # extracted runtime is sufficient for later starts, so reclaim the disk.
+  rm -rf "$IMAGE_DIR" "$IMAGE"
+fi
+
+# vLLM compiles a small native extension on the host. The extracted runtime
+# needs the host's matching Python configuration header for that build.
+if [ -f /usr/include/x86_64-linux-gnu/python3.10/pyconfig.h ]; then
+  mkdir -p "$ROOT/usr/include/x86_64-linux-gnu/python3.10"
+  cp -f /usr/include/x86_64-linux-gnu/python3.10/pyconfig.h "$ROOT/usr/include/x86_64-linux-gnu/python3.10/"
 fi
 
 make_node() {
