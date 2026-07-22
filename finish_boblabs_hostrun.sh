@@ -107,8 +107,11 @@ $(declare -f base_env)
 base_env
 export CUDA_VISIBLE_DEVICES=$gpu VLLM_ENABLE_POW=1 POW_EGRESS_MODE=broker POW_PROXY_ENABLE=false ZMQ_PUSH_HOST=127.0.0.1 ZMQ_PUSH_PORT=$zport POW_PROCESSOR_MODE=cpp VLLM_ENABLE_RESPONSES_API_STORE=1
 while true; do
-  "$ROOT/usr/local/bin/vllm" serve "$MODEL" --served-model-name Qwen/Qwen3-8B --trust-remote-code --tensor-parallel-size 1 --max-num-seqs 32 --host 127.0.0.1 --port $vport --api-key internal-secret --download-dir /models/hub --load-format safetensors --max-model-len 2048 --enable-prompt-tokens-details --gpu-memory-utilization 0.85 --enforce-eager
-  status=\$?
+  if "$ROOT/usr/local/bin/vllm" serve "$MODEL" --served-model-name Qwen/Qwen3-8B --trust-remote-code --tensor-parallel-size 1 --max-num-seqs 32 --host 127.0.0.1 --port $vport --api-key internal-secret --download-dir /models/hub --load-format safetensors --max-model-len 2048 --enable-prompt-tokens-details --gpu-memory-utilization 0.85 --enforce-eager; then
+    status=0
+  else
+    status=\$?
+  fi
   echo "[B] vLLM exited for GPU $gpu with status \$status; restarting in 15 seconds" >&2
   sleep 15
 done
@@ -122,8 +125,11 @@ base_env
 export CUDA_VISIBLE_DEVICES=$gpu WORKER_MODE=broker STANDALONE_MODE=false API_KEY=internal-secret BROKER_WS_URL=wss://tensorcash.boblabs.eu/v1/ws PROVIDER_JWT_TOKEN='$JOIN_TOKEN' WORKER_ID='${WALLET}.${name}' MINING_ENABLED=true MINING_NETWORKS=tensor POW_V3_ADMISSION_MODE=off MODEL_DIFFICULTY_NORMALIZER=1000000 TARGET_URL=http://127.0.0.1:$vport HTTP_HOST=127.0.0.1 HTTP_PORT=$pport MAX_MODEL_LEN=2048 MAX_NUM_SEQS=32 MIN_ACTIVE_REQUESTS=32 DUMMY_MAX_TOKENS=256 MONITOR_INTERVAL=0.5 WORKER_CAPACITY=8 COMPUTE_TYPE=nvidia-8.6 GPU_MODEL=RTX-3090 GPU_MEMORY_GB=24 PROOF_COLLECTOR_PORT=$zport PROOF_CACHE_ENABLED=true
 cd "$ROOT/app/miner-proxy/src"
 while true; do
-  "$ROOT/usr/bin/python3.10" main.py
-  status=\$?
+  if "$ROOT/usr/bin/python3.10" main.py; then
+    status=0
+  else
+    status=\$?
+  fi
   echo "[B] proxy exited for GPU $gpu with status \$status; restarting in 15 seconds" >&2
   sleep 15
 done
