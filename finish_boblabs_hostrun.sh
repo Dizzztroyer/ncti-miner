@@ -75,7 +75,8 @@ make_node() {
   [ -e "$dst" ] || mknod -m 666 "$dst" c "$((16#$major))" "$((16#$minor))"
 }
 mkdir -p "$ROOT/dev"
-for dev in null zero random urandom tty nvidia0 nvidia1 nvidia2 nvidia3 nvidiactl nvidia-uvm nvidia-uvm-tools; do make_node "$dev"; done
+for dev in null zero random urandom tty nvidiactl nvidia-uvm nvidia-uvm-tools; do make_node "$dev"; done
+for gpu in "${GPUS[@]}"; do make_node "nvidia$gpu"; done
 
 files=(config.json generation_config.json merges.txt model.safetensors.index.json tokenizer.json tokenizer_config.json vocab.json model-00001-of-00005.safetensors model-00002-of-00005.safetensors model-00003-of-00005.safetensors model-00004-of-00005.safetensors model-00005-of-00005.safetensors)
 if [ ! -s "$MODEL/model-00005-of-00005.safetensors" ]; then
