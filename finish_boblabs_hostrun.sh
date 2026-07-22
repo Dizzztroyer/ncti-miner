@@ -27,16 +27,22 @@ echo "[B] GPUs: ${GPUS[*]}"
 
 mkdir -p "$(dirname "$IMAGE")" "$MODEL" /data/boblabs-cache /data/boblabs-triton
 if [ ! -f "$ROOT/usr/local/bin/vllm" ]; then
-  if [ ! -s "$IMAGE" ]; then
-    aria2c --file-allocation=none --max-connection-per-server=8 --split=8 --min-split-size=16M \
-      --retry-wait=5 --max-tries=0 -d "$(dirname "$IMAGE")" -o "$(basename "$IMAGE")" \
-      "$POOL/dl/miner-image.tar.gz"
-  fi
   echo "[B] Fetching official image SHA-256"
   expected=$(curl --fail --silent --show-error --location --retry 12 --retry-all-errors --retry-delay 5 \
     "$POOL/dl/miner-image.tar.gz.sha256" | awk 'NR==1 {print $1}')
-  actual=$(sha256sum "$IMAGE" | awk '{print $1}')
-  [ -n "$expected" ] && [ "$actual" = "$expected" ] || { echo "[B] Image SHA-256 mismatch"; exit 1; }
+  [ -n "$expected" ] || { echo "[B] Could not fetch official image SHA-256"; exit 1; }
+  for attempt in 1 2 3; do
+    aria2c --continue=true --file-allocation=none --max-connection-per-server=8 --split=8 --min-split-size=16M \
+      --retry-wait=5 --max-tries=0 -d "$(dirname "$IMAGE")" -o "$(basename "$IMAGE")" \
+      "$POOL/dl/miner-image.tar.gz"
+    actual=$(sha256sum "$IMAGE" | awk '{print $1}')
+    if [ "$actual" = "$expected" ]; then
+      break
+    fi
+    echo "[B] Image SHA-256 mismatch on attempt $attempt; redownloading"
+    rm -f "$IMAGE" "$IMAGE.aria2"
+    [ "$attempt" -lt 3 ] || { echo "[B] Image SHA-256 mismatch after retries"; exit 1; }
+  done
   rm -rf "$IMAGE_DIR" "$ROOT"; mkdir -p "$IMAGE_DIR" "$ROOT"
   tar -xzf "$IMAGE" -C "$IMAGE_DIR"
   python3 - "$IMAGE_DIR" "$ROOT" <<'PY'
