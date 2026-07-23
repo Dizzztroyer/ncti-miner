@@ -152,4 +152,92 @@ EOF
 done
 
 echo "[B] Workers started. Watch: grep -R 'Sent MINE_SHARE' /opt/tensorcash-boblabs/proxy-*.log"
+# ---- share watchdog: auto-restart any worker stuck at 0 shares --------------
+cat > /opt/tensorcash-boblabs/watchdog.py <<'WDPY'
+#!/usr/bin/env python3
+# Watchdog for the BobLabs 8x3090 TSC rig. Polls the pool /api/wallet; if a
+# worker is connected but has 0 shares in the last 10 min for 2 consecutive
+# checks, restarts THAT worker's proxy (kills its main.py; the run-proxy-N.sh
+# while-loop respawns it). 10-min per-GPU cooldown avoids restart loops during
+# the ~2 min warmup after a restart.
+import json, os, re, subprocess, sys, time, urllib.request
+
+LOGFILE = "/opt/tensorcash-boblabs/watchdog.log"
+
+def daemonize():
+    # double-fork so we reparent to init (PID 1) and escape the sshd session,
+    # which otherwise kills setsid children on logout on Vast containers.
+    if os.fork() > 0: os._exit(0)
+    os.setsid()
+    if os.fork() > 0: os._exit(0)
+    sys.stdout.flush(); sys.stderr.flush()
+    fd = os.open(LOGFILE, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+    os.dup2(fd, 1); os.dup2(fd, 2)
+    devnull = os.open(os.devnull, os.O_RDONLY); os.dup2(devnull, 0)
+
+if os.environ.get("WD_DAEMON") == "1":
+    daemonize()
+
+WALLET   = os.environ.get("WALLET", "tc1qlpf7dccznemszqvg4psqgmx5lmllr699w8wjuk")
+API      = "https://tensorcash.boblabs.eu/api/wallet?addr=" + WALLET
+INTERVAL = 180     # seconds between checks
+ZEROS    = 2       # consecutive zero-checks before acting
+COOLDOWN = 600     # min seconds between restarts of the same GPU
+
+zeros, last_restart = {}, {}
+
+def log(msg):
+    print(time.strftime("%Y-%m-%d %H:%M:%S") + " " + msg, flush=True)
+
+def gpu_of(label):
+    m = re.search(r"gpu(\d+)$", label or "")
+    return m.group(1) if m else None
+
+def restart_gpu(g):
+    try:
+        pids = subprocess.check_output(["pgrep", "-f", "main.py"], text=True).split()
+    except subprocess.CalledProcessError:
+        return None
+    tag1 = ("gpu%s" % g).encode()
+    tag2 = ("CUDA_VISIBLE_DEVICES=%s" % g).encode()
+    for pid in pids:
+        try:
+            env = open("/proc/%s/environ" % pid, "rb").read()
+        except OSError:
+            continue
+        # match this GPU's worker precisely (WORKER_ID ...gpuN + CUDA_VISIBLE_DEVICES=N)
+        if tag1 in env and (tag2 in env or b"CUDA_VISIBLE_DEVICES=%b" % g.encode() in env):
+            subprocess.run(["kill", "-9", pid])
+            return pid
+    return None
+
+log("watchdog started; polling %s every %ss" % (API, INTERVAL))
+while True:
+    try:
+        with urllib.request.urlopen(API, timeout=25) as r:
+            d = json.load(r)
+        machines = d.get("machines", [])
+        summary = " ".join("g%s=%s" % (gpu_of(m["label"]), m.get("shares_10m", 0)) for m in machines)
+        for m in machines:
+            g = gpu_of(m.get("label"))
+            if g is None:
+                continue
+            conn = m.get("connected", False)
+            s = m.get("shares_10m", 0) or 0
+            if conn and s == 0:
+                zeros[g] = zeros.get(g, 0) + 1
+                if zeros[g] >= ZEROS and (time.time() - last_restart.get(g, 0)) > COOLDOWN:
+                    pid = restart_gpu(g)
+                    log("RESTART gpu%s (0 shares x%d) killed pid=%s | %s" % (g, zeros[g], pid, summary))
+                    last_restart[g] = time.time()
+                    zeros[g] = 0
+            else:
+                zeros[g] = 0
+    except Exception as e:
+        log("poll error: %r" % e)
+    time.sleep(INTERVAL)
+WDPY
+WALLET="$WALLET" nohup setsid python3 -u /opt/tensorcash-boblabs/watchdog.py >/opt/tensorcash-boblabs/watchdog.log 2>&1 </dev/null &
+echo "[B] share watchdog started (auto-restarts workers stuck at 0 shares)"
+
 tail -F /opt/tensorcash-boblabs/proxy-*.log
